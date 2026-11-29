@@ -74,6 +74,19 @@ if (any(bad)) {
        "\nUpdate versions.env if this change is intended.")
 }
 
+# P3M binary packages need runtime system libraries that BiocManager doesn't
+# install. Check every compiled library at once so all gaps show in one build.
+so_files <- list.files(.libPaths(), pattern = "\\.so$", recursive = TRUE,
+                       full.names = TRUE)
+unresolved <- unlist(lapply(so_files, function(f) {
+  out <- suppressWarnings(system2("ldd", f, stdout = TRUE, stderr = TRUE))
+  miss <- grep("not found", out, value = TRUE)
+  if (length(miss)) paste0(f, ": ", trimws(miss))
+}))
+if (length(unresolved))
+  stop("Shared objects with missing system libraries (add the apt package):\n",
+       paste0("  ", unresolved, collapse = "\n"))
+
 # Load the result-affecting packages to catch broken builds early
 invisible(lapply(names(pinned), library, character.only = TRUE))
 
