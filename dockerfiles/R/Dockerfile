@@ -29,13 +29,17 @@ LABEL description="TADA R environment: DADA2, DECIPHER, phangorn, tidyverse on p
       org.hpcbio.tada.decipher-version="${DECIPHER_VERSION}" \
       org.hpcbio.tada.phangorn-version="${PHANGORN_VERSION}"
 
-# System libraries for R package builds. No `apt-get upgrade`: the base image
-# is pinned by digest, and upgrading would make the result depend on build date.
+# System libraries for R package builds, and runtime libraries for P3M binary
+# packages (e.g. igraph, pulled in by phangorn, links libglpk). install.R fails
+# the build if any installed shared object has an unresolved library.
+# No `apt-get upgrade`: the base image is pinned by digest, and upgrading
+# would make the result depend on build date.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         build-essential \
         git \
         libcurl4-openssl-dev \
+        libglpk-dev \
         libgsl-dev \
         libncurses-dev \
         librdf0-dev \
