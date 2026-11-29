@@ -1,42 +1,102 @@
-## install script for R pkgs modified from https://github.com/davismcc/r-tidybioc-img/blob/master/install.R
-if (!require("BiocManager", quietly = TRUE))
-    install.packages("BiocManager")
-## update installed packages
-BiocManager::install(version = "3.21")
+## Install and verify R packages for the TADA image.
+##
+## Expected versions arrive as environment variables (Docker build args from
+## versions.env). The build fails if R, Bioconductor, the CRAN snapshot or any
+## result-affecting package differs from what was asked for.
+## Originally modified from https://github.com/davismcc/r-tidybioc-img/blob/master/install.R
 
-pkgs <- c(
-  "RCurl",
-  "tidyverse",
-  "pander",
-  "phangorn",
-  "dplyr",
-  "dada2",
-  "DECIPHER",
-  "digest",
-  "biomformat",
-  "optparse",
-  "yaml"
+expect <- function(var) {
+  v <- Sys.getenv(var)
+  if (!nzchar(v)) stop("Required build arg ", var, " is not set")
+  v
+}
+
+r_version     <- expect("R_VERSION")
+cran_snapshot <- expect("CRAN_SNAPSHOT")
+bioc_version  <- expect("BIOC_VERSION")
+base_digest   <- expect("BASE_DIGEST")
+
+pinned <- c(
+  dada2    = expect("DADA2_VERSION"),
+  DECIPHER = expect("DECIPHER_VERSION"),
+  phangorn = expect("PHANGORN_VERSION")
 )
 
-# check that desired packages are available
-ap.db <- available.packages(contrib.url(BiocManager::repositories()))
-ap <- rownames(ap.db)
-pkgs_to_install <- pkgs[pkgs %in% ap]
+## --- environment checks -----------------------------------------------------
+if (as.character(getRversion()) != r_version)
+  stop("R is ", getRversion(), ", expected ", r_version)
 
-# do not reinstall packages that are already installed in the image
-ip.db <- installed.packages()
-ip <- rownames(ip.db)
-pkgs_to_install <- pkgs_to_install[!(pkgs_to_install %in% ip)]
+cran <- getOption("repos")[["CRAN"]]
+if (!endsWith(sub("/+$", "", cran), paste0("/", cran_snapshot)))
+  stop("CRAN repo is ", cran, ", expected a P3M snapshot dated ", cran_snapshot)
 
-BiocManager::install(pkgs_to_install)
+## --- install ----------------------------------------------------------------
+if (!requireNamespace("BiocManager", quietly = TRUE))
+  install.packages("BiocManager")
 
-## just in case there were warnings, we want to see them
-## without having to scroll up:
-warnings()
+BiocManager::install(version = bioc_version, ask = FALSE, update = FALSE)
 
-if (!is.null(warnings()))
-{
-  w <- capture.output(warnings())
-  if (length(grep("is not available|had non-zero exit status", w)))
-    quit("no", 1L)
+pkgs <- c(
+  # result-affecting (versions checked below)
+  names(pinned),
+  # I/O, reporting and helpers
+  "biomformat",
+  "tidyverse",
+  "dplyr",
+  "scales",
+  "optparse",
+  "yaml",
+  "jsonlite",
+  "digest",
+  "RCurl",
+  "pander"
+)
+
+# Skip packages already in the base image; don't upgrade them, which would
+# pull versions newer than the base image's CRAN snapshot.
+to_install <- setdiff(pkgs, rownames(installed.packages()))
+BiocManager::install(to_install, ask = FALSE, update = FALSE)
+
+## --- verify -----------------------------------------------------------------
+missing <- setdiff(pkgs, rownames(installed.packages()))
+if (length(missing))
+  stop("Packages failed to install: ", paste(missing, collapse = ", "))
+
+if (as.character(BiocManager::version()) != bioc_version)
+  stop("Bioconductor is ", BiocManager::version(), ", expected ", bioc_version)
+
+got <- vapply(names(pinned), function(p) as.character(packageVersion(p)), "")
+bad <- got != pinned
+if (any(bad)) {
+  stop("Pinned package version mismatch:\n",
+       paste0("  ", names(pinned)[bad], ": got ", got[bad],
+              ", expected ", pinned[bad], collapse = "\n"),
+       "\nUpdate versions.env if this change is intended.")
 }
+
+# Load the result-affecting packages to catch broken builds early
+invisible(lapply(names(pinned), library, character.only = TRUE))
+
+## --- provenance -------------------------------------------------------------
+dir.create("/opt/tada", showWarnings = FALSE, recursive = TRUE)
+
+writeLines(c(
+  paste0("built: ", format(Sys.time(), tz = "UTC", usetz = TRUE)),
+  paste0("base_image: rocker/tidyverse:", r_version, "@", base_digest),
+  paste0("r_version: ", r_version),
+  paste0("bioconductor: ", BiocManager::version()),
+  paste0("cran_repo: ", cran),
+  paste0("dada2: ", got[["dada2"]]),
+  paste0("DECIPHER: ", got[["DECIPHER"]]),
+  paste0("phangorn: ", got[["phangorn"]])
+), "/opt/tada/versions.txt")
+
+# sessionInfo() with the analysis packages attached
+writeLines(capture.output(print(sessionInfo())), "/opt/tada/session_info.txt")
+
+# Every installed package with version and source repository
+ip <- installed.packages(fields = "Repository")[, c("Package", "Version", "LibPath", "Repository")]
+write.table(ip[order(ip[, "Package"]), ], "/opt/tada/packages.tsv",
+            sep = "\t", quote = FALSE, row.names = FALSE)
+
+cat(readLines("/opt/tada/versions.txt"), sep = "\n")
