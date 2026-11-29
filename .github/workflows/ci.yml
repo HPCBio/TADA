@@ -22,17 +22,22 @@ jobs:
     name: Run pipeline with test data
     if: "${{ github.event_name != 'push' || (github.event_name == 'push' && github.repository == 'HPCBio/TADA') }}"
     runs-on: ubuntu-latest
+    # The latest-stable job is informational until the pipeline is migrated to
+    # Nextflow's strict (v2) syntax, the default parser since 26.04.0
+    continue-on-error: ${{ matrix.NXF_VER == 'latest-stable' }}
     strategy:
+      fail-fast: false
       matrix:
         NXF_VER:
-          - "23.04.0"
-          - "25.10.4"
+          - "25.04.0"   # minimum, matches manifest.nextflowVersion
+          - "25.10.9"   # newest release that parses the current (v1) syntax
+          - "latest-stable"
     steps:
       - name: Check out pipeline code
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4
 
       - name: Install Nextflow
-        uses: nf-core/setup-nextflow@b9f764e8ba5c76b712ace14ecbfcef0e40ae2dd8 # v1
+        uses: nf-core/setup-nextflow@c66f1bfa2dc817ae23f4b34eaa26fa5f1453ca71 # v3.1.0
         with:
           version: "${{ matrix.NXF_VER }}"
 
