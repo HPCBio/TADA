@@ -9,10 +9,10 @@ on:
   push:
     branches:
       - "docker/*"
+    # Releases are covered by the tag push; a separate `release: published`
+    # trigger would build and push the same tags a second time.
     tags:
       - 'v*'
-  release:
-    types: [published]
   # Build (without pushing) on PRs that touch the image
   pull_request:
     paths:
