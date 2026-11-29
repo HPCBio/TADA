@@ -2,7 +2,7 @@
 #
 # All versions come from versions.env (passed as build args by docker-ci.yml).
 # Local build:
-#   docker build $(grep -E '^[A-Z_]+=' versions.env | sed 's/^/--build-arg /') -t tada-r .
+#   docker build $(grep -E '^[A-Z0-9_]+=' versions.env | sed 's/^/--build-arg /') -t tada-r .
 #
 # Base is rocker/tidyverse (not rocker/verse): QC PDFs come from R's own PDF
 # devices and need no LaTeX. Switch back to verse (or add TinyTeX) if a

@@ -42,10 +42,15 @@ jobs:
       - name: Read pinned versions
         id: versions
         run: |
+          for key in R_VERSION BASE_DIGEST CRAN_SNAPSHOT BIOC_VERSION \
+                     DADA2_VERSION DECIPHER_VERSION PHANGORN_VERSION; do
+            grep -qE "^${key}=.+" dockerfiles/R/versions.env \
+              || { echo "::error::${key} missing from versions.env"; exit 1; }
+          done
           {
-            grep -E '^[A-Z_]+=' dockerfiles/R/versions.env
+            grep -E '^[A-Z0-9_]+=' dockerfiles/R/versions.env
             echo 'build_args<<EOF'
-            grep -E '^[A-Z_]+=' dockerfiles/R/versions.env
+            grep -E '^[A-Z0-9_]+=' dockerfiles/R/versions.env
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
 
