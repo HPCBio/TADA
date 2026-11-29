@@ -9,10 +9,15 @@ on:
   push:
     branches:
       - "docker/*"
+    # Releases are covered by the tag push; a separate `release: published`
+    # trigger would build and push the same tags a second time.
     tags:
       - 'v*'
-  release:
-    types: [published]
+  # Build (without pushing) on PRs that touch the image
+  pull_request:
+    paths:
+      - "dockerfiles/R/**"
+      - ".github/workflows/docker-ci.yml"
 
 env:
   # Use docker.io for Docker Hub if empty
@@ -32,6 +37,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Pinned versions live in dockerfiles/R/versions.env; they become build
+      # args and the versioned image tag (e.g. r4.6.2-dada2-1.42.0)
+      - name: Read pinned versions
+        id: versions
+        run: |
+          for key in R_VERSION BASE_DIGEST CRAN_SNAPSHOT BIOC_VERSION \
+                     DADA2_VERSION DECIPHER_VERSION PHANGORN_VERSION; do
+            grep -qE "^${key}=.+" dockerfiles/R/versions.env \
+              || { echo "::error::${key} missing from versions.env"; exit 1; }
+          done
+          {
+            grep -E '^[A-Z0-9_]+=' dockerfiles/R/versions.env
+            echo 'build_args<<EOF'
+            grep -E '^[A-Z0-9_]+=' dockerfiles/R/versions.env
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       # Login against a Docker registry except on PR
       # https://github.com/docker/login-action
       - name: Log into registry ${{ env.REGISTRY }}
@@ -50,6 +75,7 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
+            type=raw,value=r${{ steps.versions.outputs.R_VERSION }}-dada2-${{ steps.versions.outputs.DADA2_VERSION }},enable=${{ startsWith(github.ref, 'refs/heads/docker/') }}
             type=ref,event=branch
             type=ref,event=pr
             type=semver,pattern={{version}}
@@ -62,6 +88,7 @@ jobs:
         with:
           context: ./dockerfiles/R/
           file: ./dockerfiles/R/Dockerfile
+          build-args: ${{ steps.versions.outputs.build_args }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           annotations: ${{ steps.meta.outputs.annotations }}
