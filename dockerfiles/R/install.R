@@ -76,12 +76,18 @@ if (any(bad)) {
 
 # P3M binary packages need runtime system libraries that BiocManager doesn't
 # install. Check every compiled library at once so all gaps show in one build.
-so_files <- list.files(.libPaths(), pattern = "\\.so$", recursive = TRUE,
-                       full.names = TRUE)
+# - Only site libraries: base R's tcltk links Tcl/Tk, which rocker omits on
+#   purpose and TADA doesn't use.
+# - A library found next to the .so is fine (RcppParallel's tbbmalloc_proxy
+#   loads tbbmalloc from its own lib/ directory at runtime).
+site_libs <- setdiff(normalizePath(.libPaths()), normalizePath(.Library))
+so_files <- list.files(site_libs, pattern = "\\.so(\\.[0-9.]+)?$",
+                       recursive = TRUE, full.names = TRUE)
 unresolved <- unlist(lapply(so_files, function(f) {
   out <- suppressWarnings(system2("ldd", f, stdout = TRUE, stderr = TRUE))
-  miss <- grep("not found", out, value = TRUE)
-  if (length(miss)) paste0(f, ": ", trimws(miss))
+  miss <- trimws(sub("=>.*", "", grep("not found", out, value = TRUE)))
+  miss <- miss[!file.exists(file.path(dirname(f), miss))]
+  if (length(miss)) paste0(f, ": ", miss, " not found")
 }))
 if (length(unresolved))
   stop("Shared objects with missing system libraries (add the apt package):\n",
